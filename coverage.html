@@ -1,0 +1,1512 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>client: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/fyfey/go-merkle/cmd/client/main.go (0.0%)</option>
+				
+				<option value="file1">github.com/fyfey/go-merkle/cmd/server/main.go (0.0%)</option>
+				
+				<option value="file2">github.com/fyfey/go-merkle/internal/proto/merkle.pb.go (0.0%)</option>
+				
+				<option value="file3">github.com/fyfey/go-merkle/internal/proto/merkle_grpc.pb.go (0.0%)</option>
+				
+				<option value="file4">github.com/fyfey/go-merkle/internal/server/server.go (0.0%)</option>
+				
+				<option value="file5">github.com/fyfey/go-merkle/pkg/merkle/hash.go (100.0%)</option>
+				
+				<option value="file6">github.com/fyfey/go-merkle/pkg/merkle/node.go (90.5%)</option>
+				
+				<option value="file7">github.com/fyfey/go-merkle/pkg/merkle/proof.go (94.1%)</option>
+				
+				<option value="file8">github.com/fyfey/go-merkle/pkg/merkle/tree.go (98.6%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package main
+
+import (
+        "bytes"
+        "context"
+        "flag"
+        "fmt"
+        "log"
+        "math/rand"
+        "os"
+        "path/filepath"
+        "strings"
+        "sync"
+        "time"
+
+        "github.com/fyfey/go-merkle/internal/proto"
+        "github.com/fyfey/go-merkle/pkg/merkle"
+        "github.com/gosuri/uilive"
+        "google.golang.org/grpc"
+)
+
+type Status int
+
+const (
+        Downloading Status = iota
+        Completed
+)
+
+type PartStatus struct {
+        Idx     int
+        Message string
+        Status  Status
+}
+
+const ProgressChar = "█"
+const BarWidth = 20.00
+
+var messages []string
+var hasher merkle.Hasher = &amp;merkle.SHA256Hasher{}
+
+func main() <span class="cov0" title="0">{
+        var serverAddr string
+        var workerCount int
+        flag.StringVar(&amp;serverAddr, "addr", "127.0.0.1:8080", "Server address")
+        flag.IntVar(&amp;workerCount, "workers", 10, "Worker count")
+        flag.Parse()
+
+        messages = make([]string, workerCount)
+
+        log.Println("Connecting to host...")
+        conn, err := grpc.Dial(serverAddr, grpc.WithInsecure())
+        if err != nil </span><span class="cov0" title="0">{
+                log.Fatal(err)
+        }</span>
+        <span class="cov0" title="0">defer conn.Close()
+
+        client := proto.NewMerkleClient(conn)
+
+        metadata, err := client.GetMetadata(context.Background(), &amp;proto.Empty{})
+        if err != nil </span><span class="cov0" title="0">{
+                log.Fatal(err)
+        }</span>
+
+        <span class="cov0" title="0">file, err := os.Create(filepath.Join("in", metadata.Filename))
+        if err != nil </span><span class="cov0" title="0">{
+                log.Fatalf("Failed to open file")
+        }</span>
+        <span class="cov0" title="0">defer file.Close()
+
+        in := make(chan int)
+        ret := make(chan error)
+        status := make(chan PartStatus)
+
+        writer := uilive.New()
+        writer.RefreshInterval = time.Millisecond
+        writer.Start()
+
+        go statusWriter(writer, status, metadata.Filename, metadata.Parts, metadata.ChunkSize, workerCount)
+
+        wg := sync.WaitGroup{}
+        wg.Add(int(metadata.Parts))
+        for i := 0; i &lt; workerCount; i++ </span><span class="cov0" title="0">{
+                go worker(i, in, ret, status, client, metadata, file, hasher, &amp;wg)
+        }</span>
+        <span class="cov0" title="0">go func() </span><span class="cov0" title="0">{
+                for i := 0; i &lt; int(metadata.Parts); i++ </span><span class="cov0" title="0">{
+                        in &lt;- i
+                }</span>
+        }()
+        <span class="cov0" title="0">go func() </span><span class="cov0" title="0">{
+                for err := range ret </span><span class="cov0" title="0">{
+                        if err != nil </span><span class="cov0" title="0">{
+                                fmt.Println(err.Error())
+                                break</span>
+                        }
+                }
+        }()
+
+        <span class="cov0" title="0">wg.Wait()
+        writer.Stop()
+        fmt.Println("Done!")
+        close(in)
+        close(ret)</span>
+}
+
+// prove verifies the merkle proof of a part
+func prove(p *proto.Proof, ha []byte, hasher merkle.Hasher) bool <span class="cov0" title="0">{
+        rootHash := p.Nodes[len(p.Nodes)-1].Hash
+        for i := 0; i &lt; len(p.Nodes)-1; i++ </span><span class="cov0" title="0">{
+                if p.Nodes[i].Side == proto.Proof_ProofNode_LEFT </span><span class="cov0" title="0">{
+                        ha = hasher.Hash(append(ha, p.Nodes[i].Hash...))
+                }</span> else<span class="cov0" title="0"> {
+                        ha = hasher.Hash(append(p.Nodes[i].Hash, ha...))
+                }</span>
+        }
+
+        <span class="cov0" title="0">return bytes.Equal(ha, rootHash)</span>
+}
+
+// woerkers downloads a part from the server and writes it to the file. sending the status of the download to the status channel
+func worker(idx int, in chan int, ret chan error, status chan PartStatus, client proto.MerkleClient, metadata *proto.Metadata, file *os.File, hasher merkle.Hasher, wg *sync.WaitGroup) <span class="cov0" title="0">{
+        for x := range in </span><span class="cov0" title="0">{
+                status &lt;- PartStatus{Idx: idx, Status: Downloading, Message: fmt.Sprintf("%d) #%d...\n", idx, x)}
+                part, err := client.GetPart(context.Background(), &amp;proto.PartRequest{Idx: int32(x)})
+                if err != nil </span><span class="cov0" title="0">{
+                        ret &lt;- err
+                }</span>
+                <span class="cov0" title="0">if !prove(part.Proof, hasher.Hash(part.Data), hasher) </span><span class="cov0" title="0">{
+                        ret &lt;- fmt.Errorf("Part %d failed merkle proof check\n", part.Idx)
+                }</span>
+                <span class="cov0" title="0">offset := int64(int(part.Idx) * int(metadata.ChunkSize))
+                _, err = file.WriteAt(part.Data, offset)
+                if err != nil </span><span class="cov0" title="0">{
+                        ret &lt;- fmt.Errorf("Failed writing data to file")
+                }</span> else<span class="cov0" title="0"> {
+                        ret &lt;- nil
+                }</span>
+                <span class="cov0" title="0">time.Sleep(time.Duration(rand.Int63n(500)+50) * time.Millisecond)
+                status &lt;- PartStatus{Idx: idx, Status: Completed, Message: fmt.Sprintf("%d) #%d... OK\n", idx, x)}
+                time.Sleep(500 * time.Millisecond)
+                wg.Done()</span>
+        }
+}
+
+// statusWriter updates the messages slice with the latest status of each worker's part download
+// and each time a status changes, all statuses are redrawn to the terminal
+func statusWriter(writer *uilive.Writer, status chan PartStatus, filename string, totalParts int32, chunkSize int32, workerCount int) <span class="cov0" title="0">{
+        partsCompleted := 0
+        for msg := range status </span><span class="cov0" title="0">{
+                if msg.Status == Completed </span><span class="cov0" title="0">{
+                        partsCompleted++
+                }</span>
+                <span class="cov0" title="0">messages[msg.Idx] = msg.Message
+                fmt.Fprintf(writer, "Downloading %s with %d workers...\n", filename, workerCount)
+                for _, m := range messages </span><span class="cov0" title="0">{
+                        fmt.Fprintf(writer.Newline(), m)
+                }</span>
+                <span class="cov0" title="0">percent := float64(partsCompleted) / float64(totalParts) * 100
+                bars := percent * BarWidth / 100
+                fmt.Fprintf(
+                        writer.Newline(),
+                        "Progress: %s%s %d/%d\n",
+                        strings.Repeat(ProgressChar, int(bars)),
+                        strings.Repeat(" ", int(BarWidth-bars)),
+                        int32(partsCompleted)*chunkSize,
+                        int32(totalParts)*chunkSize,
+                )</span>
+        }
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package main
+
+import (
+        "context"
+        "fmt"
+        "log"
+        "net"
+        "os"
+        "path/filepath"
+
+        "github.com/fyfey/go-merkle/internal/proto"
+        "github.com/fyfey/go-merkle/internal/server"
+        "github.com/spf13/cobra"
+        "google.golang.org/grpc"
+)
+
+var filename string
+var chunkSize int
+
+func main() <span class="cov0" title="0">{
+        c := context.Background()
+
+        rootCmd := &amp;cobra.Command{
+                Use:   "merkleserver",
+                Short: "File server using merkle",
+                Run: func(cmd *cobra.Command, args []string) </span><span class="cov0" title="0">{
+                        file, err := os.Stat(filepath.Join("out", filename))
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Fatal(err)
+                        }</span>
+
+                        <span class="cov0" title="0">r, err := os.Open(filepath.Join("out", filename))
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Fatal(err)
+                        }</span>
+                        <span class="cov0" title="0">defer r.Close()
+                        s := server.NewServer(c, 8080, r, chunkSize, filename)
+                        s.Start()
+
+                        log.Printf("file %s size %d\n", filename, file.Size())
+
+                        lis, err := net.Listen("tcp", fmt.Sprintf(":%d", s.Port))
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Fatalf("failed to listen: %v", err)
+                        }</span>
+                        <span class="cov0" title="0">grpcServer := grpc.NewServer()
+                        proto.RegisterMerkleServer(grpcServer, s)
+
+                        log.Printf("Server listening on 0.0.0.0:%d\n", s.Port)
+                        grpcServer.Serve(lis)</span>
+                },
+        }
+        <span class="cov0" title="0">rootCmd.Flags().StringVarP(&amp;filename, "filename", "f", "", "File to serve")
+        rootCmd.Flags().IntVarP(&amp;chunkSize, "chunksize", "c", 1024, "Chunk size in bytes to split the file")
+        rootCmd.MarkFlagRequired("filename")
+
+        if err := rootCmd.Execute(); err != nil </span><span class="cov0" title="0">{
+                fmt.Println(err)
+                os.Exit(1)
+        }</span>
+
+        <span class="cov0" title="0">c.Done()</span>
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">// Code generated by protoc-gen-go. DO NOT EDIT.
+// versions:
+//         protoc-gen-go v1.28.1
+//         protoc        v3.19.4
+// source: merkle.proto
+
+package proto
+
+import (
+        protoreflect "google.golang.org/protobuf/reflect/protoreflect"
+        protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+        reflect "reflect"
+        sync "sync"
+)
+
+const (
+        // Verify that this generated code is sufficiently up-to-date.
+        _ = protoimpl.EnforceVersion(20 - protoimpl.MinVersion)
+        // Verify that runtime/protoimpl is sufficiently up-to-date.
+        _ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
+)
+
+type Proof_ProofNode_Side int32
+
+const (
+        Proof_ProofNode_LEFT  Proof_ProofNode_Side = 0
+        Proof_ProofNode_RIGHT Proof_ProofNode_Side = 1
+)
+
+// Enum value maps for Proof_ProofNode_Side.
+var (
+        Proof_ProofNode_Side_name = map[int32]string{
+                0: "LEFT",
+                1: "RIGHT",
+        }
+        Proof_ProofNode_Side_value = map[string]int32{
+                "LEFT":  0,
+                "RIGHT": 1,
+        }
+)
+
+func (x Proof_ProofNode_Side) Enum() *Proof_ProofNode_Side <span class="cov0" title="0">{
+        p := new(Proof_ProofNode_Side)
+        *p = x
+        return p
+}</span>
+
+func (x Proof_ProofNode_Side) String() string <span class="cov0" title="0">{
+        return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}</span>
+
+func (Proof_ProofNode_Side) Descriptor() protoreflect.EnumDescriptor <span class="cov0" title="0">{
+        return file_merkle_proto_enumTypes[0].Descriptor()
+}</span>
+
+func (Proof_ProofNode_Side) Type() protoreflect.EnumType <span class="cov0" title="0">{
+        return &amp;file_merkle_proto_enumTypes[0]
+}</span>
+
+func (x Proof_ProofNode_Side) Number() protoreflect.EnumNumber <span class="cov0" title="0">{
+        return protoreflect.EnumNumber(x)
+}</span>
+
+// Deprecated: Use Proof_ProofNode_Side.Descriptor instead.
+func (Proof_ProofNode_Side) EnumDescriptor() ([]byte, []int) <span class="cov0" title="0">{
+        return file_merkle_proto_rawDescGZIP(), []int{2, 0, 0}
+}</span>
+
+type Empty struct {
+        state         protoimpl.MessageState
+        sizeCache     protoimpl.SizeCache
+        unknownFields protoimpl.UnknownFields
+}
+
+func (x *Empty) Reset() <span class="cov0" title="0">{
+        *x = Empty{}
+        if protoimpl.UnsafeEnabled </span><span class="cov0" title="0">{
+                mi := &amp;file_merkle_proto_msgTypes[0]
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                ms.StoreMessageInfo(mi)
+        }</span>
+}
+
+func (x *Empty) String() string <span class="cov0" title="0">{
+        return protoimpl.X.MessageStringOf(x)
+}</span>
+
+func (*Empty) ProtoMessage() {<span class="cov0" title="0">}</span>
+
+func (x *Empty) ProtoReflect() protoreflect.Message <span class="cov0" title="0">{
+        mi := &amp;file_merkle_proto_msgTypes[0]
+        if protoimpl.UnsafeEnabled &amp;&amp; x != nil </span><span class="cov0" title="0">{
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                if ms.LoadMessageInfo() == nil </span><span class="cov0" title="0">{
+                        ms.StoreMessageInfo(mi)
+                }</span>
+                <span class="cov0" title="0">return ms</span>
+        }
+        <span class="cov0" title="0">return mi.MessageOf(x)</span>
+}
+
+// Deprecated: Use Empty.ProtoReflect.Descriptor instead.
+func (*Empty) Descriptor() ([]byte, []int) <span class="cov0" title="0">{
+        return file_merkle_proto_rawDescGZIP(), []int{0}
+}</span>
+
+type Metadata struct {
+        state         protoimpl.MessageState
+        sizeCache     protoimpl.SizeCache
+        unknownFields protoimpl.UnknownFields
+
+        Filename  string `protobuf:"bytes,1,opt,name=filename,proto3" json:"filename,omitempty"`
+        Parts     int32  `protobuf:"varint,2,opt,name=parts,proto3" json:"parts,omitempty"`
+        ChunkSize int32  `protobuf:"varint,3,opt,name=chunkSize,proto3" json:"chunkSize,omitempty"`
+        Algo      string `protobuf:"bytes,4,opt,name=algo,proto3" json:"algo,omitempty"`
+}
+
+func (x *Metadata) Reset() <span class="cov0" title="0">{
+        *x = Metadata{}
+        if protoimpl.UnsafeEnabled </span><span class="cov0" title="0">{
+                mi := &amp;file_merkle_proto_msgTypes[1]
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                ms.StoreMessageInfo(mi)
+        }</span>
+}
+
+func (x *Metadata) String() string <span class="cov0" title="0">{
+        return protoimpl.X.MessageStringOf(x)
+}</span>
+
+func (*Metadata) ProtoMessage() {<span class="cov0" title="0">}</span>
+
+func (x *Metadata) ProtoReflect() protoreflect.Message <span class="cov0" title="0">{
+        mi := &amp;file_merkle_proto_msgTypes[1]
+        if protoimpl.UnsafeEnabled &amp;&amp; x != nil </span><span class="cov0" title="0">{
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                if ms.LoadMessageInfo() == nil </span><span class="cov0" title="0">{
+                        ms.StoreMessageInfo(mi)
+                }</span>
+                <span class="cov0" title="0">return ms</span>
+        }
+        <span class="cov0" title="0">return mi.MessageOf(x)</span>
+}
+
+// Deprecated: Use Metadata.ProtoReflect.Descriptor instead.
+func (*Metadata) Descriptor() ([]byte, []int) <span class="cov0" title="0">{
+        return file_merkle_proto_rawDescGZIP(), []int{1}
+}</span>
+
+func (x *Metadata) GetFilename() string <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Filename
+        }</span>
+        <span class="cov0" title="0">return ""</span>
+}
+
+func (x *Metadata) GetParts() int32 <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Parts
+        }</span>
+        <span class="cov0" title="0">return 0</span>
+}
+
+func (x *Metadata) GetChunkSize() int32 <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.ChunkSize
+        }</span>
+        <span class="cov0" title="0">return 0</span>
+}
+
+func (x *Metadata) GetAlgo() string <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Algo
+        }</span>
+        <span class="cov0" title="0">return ""</span>
+}
+
+type Proof struct {
+        state         protoimpl.MessageState
+        sizeCache     protoimpl.SizeCache
+        unknownFields protoimpl.UnknownFields
+
+        Nodes []*Proof_ProofNode `protobuf:"bytes,1,rep,name=nodes,proto3" json:"nodes,omitempty"`
+}
+
+func (x *Proof) Reset() <span class="cov0" title="0">{
+        *x = Proof{}
+        if protoimpl.UnsafeEnabled </span><span class="cov0" title="0">{
+                mi := &amp;file_merkle_proto_msgTypes[2]
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                ms.StoreMessageInfo(mi)
+        }</span>
+}
+
+func (x *Proof) String() string <span class="cov0" title="0">{
+        return protoimpl.X.MessageStringOf(x)
+}</span>
+
+func (*Proof) ProtoMessage() {<span class="cov0" title="0">}</span>
+
+func (x *Proof) ProtoReflect() protoreflect.Message <span class="cov0" title="0">{
+        mi := &amp;file_merkle_proto_msgTypes[2]
+        if protoimpl.UnsafeEnabled &amp;&amp; x != nil </span><span class="cov0" title="0">{
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                if ms.LoadMessageInfo() == nil </span><span class="cov0" title="0">{
+                        ms.StoreMessageInfo(mi)
+                }</span>
+                <span class="cov0" title="0">return ms</span>
+        }
+        <span class="cov0" title="0">return mi.MessageOf(x)</span>
+}
+
+// Deprecated: Use Proof.ProtoReflect.Descriptor instead.
+func (*Proof) Descriptor() ([]byte, []int) <span class="cov0" title="0">{
+        return file_merkle_proto_rawDescGZIP(), []int{2}
+}</span>
+
+func (x *Proof) GetNodes() []*Proof_ProofNode <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Nodes
+        }</span>
+        <span class="cov0" title="0">return nil</span>
+}
+
+type Part struct {
+        state         protoimpl.MessageState
+        sizeCache     protoimpl.SizeCache
+        unknownFields protoimpl.UnknownFields
+
+        Idx   int32  `protobuf:"varint,1,opt,name=idx,proto3" json:"idx,omitempty"`
+        Proof *Proof `protobuf:"bytes,2,opt,name=proof,proto3" json:"proof,omitempty"`
+        Data  []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+}
+
+func (x *Part) Reset() <span class="cov0" title="0">{
+        *x = Part{}
+        if protoimpl.UnsafeEnabled </span><span class="cov0" title="0">{
+                mi := &amp;file_merkle_proto_msgTypes[3]
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                ms.StoreMessageInfo(mi)
+        }</span>
+}
+
+func (x *Part) String() string <span class="cov0" title="0">{
+        return protoimpl.X.MessageStringOf(x)
+}</span>
+
+func (*Part) ProtoMessage() {<span class="cov0" title="0">}</span>
+
+func (x *Part) ProtoReflect() protoreflect.Message <span class="cov0" title="0">{
+        mi := &amp;file_merkle_proto_msgTypes[3]
+        if protoimpl.UnsafeEnabled &amp;&amp; x != nil </span><span class="cov0" title="0">{
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                if ms.LoadMessageInfo() == nil </span><span class="cov0" title="0">{
+                        ms.StoreMessageInfo(mi)
+                }</span>
+                <span class="cov0" title="0">return ms</span>
+        }
+        <span class="cov0" title="0">return mi.MessageOf(x)</span>
+}
+
+// Deprecated: Use Part.ProtoReflect.Descriptor instead.
+func (*Part) Descriptor() ([]byte, []int) <span class="cov0" title="0">{
+        return file_merkle_proto_rawDescGZIP(), []int{3}
+}</span>
+
+func (x *Part) GetIdx() int32 <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Idx
+        }</span>
+        <span class="cov0" title="0">return 0</span>
+}
+
+func (x *Part) GetProof() *Proof <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Proof
+        }</span>
+        <span class="cov0" title="0">return nil</span>
+}
+
+func (x *Part) GetData() []byte <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Data
+        }</span>
+        <span class="cov0" title="0">return nil</span>
+}
+
+type PartRequest struct {
+        state         protoimpl.MessageState
+        sizeCache     protoimpl.SizeCache
+        unknownFields protoimpl.UnknownFields
+
+        Idx int32 `protobuf:"varint,1,opt,name=idx,proto3" json:"idx,omitempty"`
+}
+
+func (x *PartRequest) Reset() <span class="cov0" title="0">{
+        *x = PartRequest{}
+        if protoimpl.UnsafeEnabled </span><span class="cov0" title="0">{
+                mi := &amp;file_merkle_proto_msgTypes[4]
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                ms.StoreMessageInfo(mi)
+        }</span>
+}
+
+func (x *PartRequest) String() string <span class="cov0" title="0">{
+        return protoimpl.X.MessageStringOf(x)
+}</span>
+
+func (*PartRequest) ProtoMessage() {<span class="cov0" title="0">}</span>
+
+func (x *PartRequest) ProtoReflect() protoreflect.Message <span class="cov0" title="0">{
+        mi := &amp;file_merkle_proto_msgTypes[4]
+        if protoimpl.UnsafeEnabled &amp;&amp; x != nil </span><span class="cov0" title="0">{
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                if ms.LoadMessageInfo() == nil </span><span class="cov0" title="0">{
+                        ms.StoreMessageInfo(mi)
+                }</span>
+                <span class="cov0" title="0">return ms</span>
+        }
+        <span class="cov0" title="0">return mi.MessageOf(x)</span>
+}
+
+// Deprecated: Use PartRequest.ProtoReflect.Descriptor instead.
+func (*PartRequest) Descriptor() ([]byte, []int) <span class="cov0" title="0">{
+        return file_merkle_proto_rawDescGZIP(), []int{4}
+}</span>
+
+func (x *PartRequest) GetIdx() int32 <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Idx
+        }</span>
+        <span class="cov0" title="0">return 0</span>
+}
+
+type Proof_ProofNode struct {
+        state         protoimpl.MessageState
+        sizeCache     protoimpl.SizeCache
+        unknownFields protoimpl.UnknownFields
+
+        Side Proof_ProofNode_Side `protobuf:"varint,1,opt,name=side,proto3,enum=merkle.Proof_ProofNode_Side" json:"side,omitempty"`
+        Hash []byte               `protobuf:"bytes,2,opt,name=hash,proto3" json:"hash,omitempty"`
+}
+
+func (x *Proof_ProofNode) Reset() <span class="cov0" title="0">{
+        *x = Proof_ProofNode{}
+        if protoimpl.UnsafeEnabled </span><span class="cov0" title="0">{
+                mi := &amp;file_merkle_proto_msgTypes[5]
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                ms.StoreMessageInfo(mi)
+        }</span>
+}
+
+func (x *Proof_ProofNode) String() string <span class="cov0" title="0">{
+        return protoimpl.X.MessageStringOf(x)
+}</span>
+
+func (*Proof_ProofNode) ProtoMessage() {<span class="cov0" title="0">}</span>
+
+func (x *Proof_ProofNode) ProtoReflect() protoreflect.Message <span class="cov0" title="0">{
+        mi := &amp;file_merkle_proto_msgTypes[5]
+        if protoimpl.UnsafeEnabled &amp;&amp; x != nil </span><span class="cov0" title="0">{
+                ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+                if ms.LoadMessageInfo() == nil </span><span class="cov0" title="0">{
+                        ms.StoreMessageInfo(mi)
+                }</span>
+                <span class="cov0" title="0">return ms</span>
+        }
+        <span class="cov0" title="0">return mi.MessageOf(x)</span>
+}
+
+// Deprecated: Use Proof_ProofNode.ProtoReflect.Descriptor instead.
+func (*Proof_ProofNode) Descriptor() ([]byte, []int) <span class="cov0" title="0">{
+        return file_merkle_proto_rawDescGZIP(), []int{2, 0}
+}</span>
+
+func (x *Proof_ProofNode) GetSide() Proof_ProofNode_Side <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Side
+        }</span>
+        <span class="cov0" title="0">return Proof_ProofNode_LEFT</span>
+}
+
+func (x *Proof_ProofNode) GetHash() []byte <span class="cov0" title="0">{
+        if x != nil </span><span class="cov0" title="0">{
+                return x.Hash
+        }</span>
+        <span class="cov0" title="0">return nil</span>
+}
+
+var File_merkle_proto protoreflect.FileDescriptor
+
+var file_merkle_proto_rawDesc = []byte{
+        0x0a, 0x0c, 0x6d, 0x65, 0x72, 0x6b, 0x6c, 0x65, 0x2e, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x12, 0x06,
+        0x6d, 0x65, 0x72, 0x6b, 0x6c, 0x65, 0x22, 0x07, 0x0a, 0x05, 0x45, 0x6d, 0x70, 0x74, 0x79, 0x22,
+        0x6e, 0x0a, 0x08, 0x4d, 0x65, 0x74, 0x61, 0x64, 0x61, 0x74, 0x61, 0x12, 0x1a, 0x0a, 0x08, 0x66,
+        0x69, 0x6c, 0x65, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x08, 0x66,
+        0x69, 0x6c, 0x65, 0x6e, 0x61, 0x6d, 0x65, 0x12, 0x14, 0x0a, 0x05, 0x70, 0x61, 0x72, 0x74, 0x73,
+        0x18, 0x02, 0x20, 0x01, 0x28, 0x05, 0x52, 0x05, 0x70, 0x61, 0x72, 0x74, 0x73, 0x12, 0x1c, 0x0a,
+        0x09, 0x63, 0x68, 0x75, 0x6e, 0x6b, 0x53, 0x69, 0x7a, 0x65, 0x18, 0x03, 0x20, 0x01, 0x28, 0x05,
+        0x52, 0x09, 0x63, 0x68, 0x75, 0x6e, 0x6b, 0x53, 0x69, 0x7a, 0x65, 0x12, 0x12, 0x0a, 0x04, 0x61,
+        0x6c, 0x67, 0x6f, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x52, 0x04, 0x61, 0x6c, 0x67, 0x6f, 0x22,
+        0xa6, 0x01, 0x0a, 0x05, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x12, 0x2d, 0x0a, 0x05, 0x6e, 0x6f, 0x64,
+        0x65, 0x73, 0x18, 0x01, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x17, 0x2e, 0x6d, 0x65, 0x72, 0x6b, 0x6c,
+        0x65, 0x2e, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x2e, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x4e, 0x6f, 0x64,
+        0x65, 0x52, 0x05, 0x6e, 0x6f, 0x64, 0x65, 0x73, 0x1a, 0x6e, 0x0a, 0x09, 0x50, 0x72, 0x6f, 0x6f,
+        0x66, 0x4e, 0x6f, 0x64, 0x65, 0x12, 0x30, 0x0a, 0x04, 0x73, 0x69, 0x64, 0x65, 0x18, 0x01, 0x20,
+        0x01, 0x28, 0x0e, 0x32, 0x1c, 0x2e, 0x6d, 0x65, 0x72, 0x6b, 0x6c, 0x65, 0x2e, 0x50, 0x72, 0x6f,
+        0x6f, 0x66, 0x2e, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x4e, 0x6f, 0x64, 0x65, 0x2e, 0x53, 0x69, 0x64,
+        0x65, 0x52, 0x04, 0x73, 0x69, 0x64, 0x65, 0x12, 0x12, 0x0a, 0x04, 0x68, 0x61, 0x73, 0x68, 0x18,
+        0x02, 0x20, 0x01, 0x28, 0x0c, 0x52, 0x04, 0x68, 0x61, 0x73, 0x68, 0x22, 0x1b, 0x0a, 0x04, 0x53,
+        0x69, 0x64, 0x65, 0x12, 0x08, 0x0a, 0x04, 0x4c, 0x45, 0x46, 0x54, 0x10, 0x00, 0x12, 0x09, 0x0a,
+        0x05, 0x52, 0x49, 0x47, 0x48, 0x54, 0x10, 0x01, 0x22, 0x51, 0x0a, 0x04, 0x50, 0x61, 0x72, 0x74,
+        0x12, 0x10, 0x0a, 0x03, 0x69, 0x64, 0x78, 0x18, 0x01, 0x20, 0x01, 0x28, 0x05, 0x52, 0x03, 0x69,
+        0x64, 0x78, 0x12, 0x23, 0x0a, 0x05, 0x70, 0x72, 0x6f, 0x6f, 0x66, 0x18, 0x02, 0x20, 0x01, 0x28,
+        0x0b, 0x32, 0x0d, 0x2e, 0x6d, 0x65, 0x72, 0x6b, 0x6c, 0x65, 0x2e, 0x50, 0x72, 0x6f, 0x6f, 0x66,
+        0x52, 0x05, 0x70, 0x72, 0x6f, 0x6f, 0x66, 0x12, 0x12, 0x0a, 0x04, 0x64, 0x61, 0x74, 0x61, 0x18,
+        0x03, 0x20, 0x01, 0x28, 0x0c, 0x52, 0x04, 0x64, 0x61, 0x74, 0x61, 0x22, 0x1f, 0x0a, 0x0b, 0x50,
+        0x61, 0x72, 0x74, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x12, 0x10, 0x0a, 0x03, 0x69, 0x64,
+        0x78, 0x18, 0x01, 0x20, 0x01, 0x28, 0x05, 0x52, 0x03, 0x69, 0x64, 0x78, 0x32, 0x6a, 0x0a, 0x06,
+        0x4d, 0x65, 0x72, 0x6b, 0x6c, 0x65, 0x12, 0x2e, 0x0a, 0x07, 0x47, 0x65, 0x74, 0x50, 0x61, 0x72,
+        0x74, 0x12, 0x13, 0x2e, 0x6d, 0x65, 0x72, 0x6b, 0x6c, 0x65, 0x2e, 0x50, 0x61, 0x72, 0x74, 0x52,
+        0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x0c, 0x2e, 0x6d, 0x65, 0x72, 0x6b, 0x6c, 0x65, 0x2e,
+        0x50, 0x61, 0x72, 0x74, 0x22, 0x00, 0x12, 0x30, 0x0a, 0x0b, 0x47, 0x65, 0x74, 0x4d, 0x65, 0x74,
+        0x61, 0x64, 0x61, 0x74, 0x61, 0x12, 0x0d, 0x2e, 0x6d, 0x65, 0x72, 0x6b, 0x6c, 0x65, 0x2e, 0x45,
+        0x6d, 0x70, 0x74, 0x79, 0x1a, 0x10, 0x2e, 0x6d, 0x65, 0x72, 0x6b, 0x6c, 0x65, 0x2e, 0x4d, 0x65,
+        0x74, 0x61, 0x64, 0x61, 0x74, 0x61, 0x22, 0x00, 0x42, 0x21, 0x5a, 0x1f, 0x67, 0x69, 0x74, 0x68,
+        0x75, 0x62, 0x2e, 0x63, 0x6f, 0x6d, 0x2f, 0x66, 0x79, 0x66, 0x65, 0x79, 0x2f, 0x69, 0x6e, 0x74,
+        0x65, 0x72, 0x6e, 0x61, 0x6c, 0x2f, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x62, 0x06, 0x70, 0x72, 0x6f,
+        0x74, 0x6f, 0x33,
+}
+
+var (
+        file_merkle_proto_rawDescOnce sync.Once
+        file_merkle_proto_rawDescData = file_merkle_proto_rawDesc
+)
+
+func file_merkle_proto_rawDescGZIP() []byte <span class="cov0" title="0">{
+        file_merkle_proto_rawDescOnce.Do(func() </span><span class="cov0" title="0">{
+                file_merkle_proto_rawDescData = protoimpl.X.CompressGZIP(file_merkle_proto_rawDescData)
+        }</span>)
+        <span class="cov0" title="0">return file_merkle_proto_rawDescData</span>
+}
+
+var file_merkle_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_merkle_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_merkle_proto_goTypes = []interface{}{
+        (Proof_ProofNode_Side)(0), // 0: merkle.Proof.ProofNode.Side
+        (*Empty)(nil),             // 1: merkle.Empty
+        (*Metadata)(nil),          // 2: merkle.Metadata
+        (*Proof)(nil),             // 3: merkle.Proof
+        (*Part)(nil),              // 4: merkle.Part
+        (*PartRequest)(nil),       // 5: merkle.PartRequest
+        (*Proof_ProofNode)(nil),   // 6: merkle.Proof.ProofNode
+}
+var file_merkle_proto_depIdxs = []int32{
+        6, // 0: merkle.Proof.nodes:type_name -&gt; merkle.Proof.ProofNode
+        3, // 1: merkle.Part.proof:type_name -&gt; merkle.Proof
+        0, // 2: merkle.Proof.ProofNode.side:type_name -&gt; merkle.Proof.ProofNode.Side
+        5, // 3: merkle.Merkle.GetPart:input_type -&gt; merkle.PartRequest
+        1, // 4: merkle.Merkle.GetMetadata:input_type -&gt; merkle.Empty
+        4, // 5: merkle.Merkle.GetPart:output_type -&gt; merkle.Part
+        2, // 6: merkle.Merkle.GetMetadata:output_type -&gt; merkle.Metadata
+        5, // [5:7] is the sub-list for method output_type
+        3, // [3:5] is the sub-list for method input_type
+        3, // [3:3] is the sub-list for extension type_name
+        3, // [3:3] is the sub-list for extension extendee
+        0, // [0:3] is the sub-list for field type_name
+}
+
+func init() <span class="cov0" title="0">{ file_merkle_proto_init() }</span>
+func file_merkle_proto_init() <span class="cov0" title="0">{
+        if File_merkle_proto != nil </span><span class="cov0" title="0">{
+                return
+        }</span>
+        <span class="cov0" title="0">if !protoimpl.UnsafeEnabled </span><span class="cov0" title="0">{
+                file_merkle_proto_msgTypes[0].Exporter = func(v interface{}, i int) interface{} </span><span class="cov0" title="0">{
+                        switch v := v.(*Empty); i </span>{
+                        case 0:<span class="cov0" title="0">
+                                return &amp;v.state</span>
+                        case 1:<span class="cov0" title="0">
+                                return &amp;v.sizeCache</span>
+                        case 2:<span class="cov0" title="0">
+                                return &amp;v.unknownFields</span>
+                        default:<span class="cov0" title="0">
+                                return nil</span>
+                        }
+                }
+                <span class="cov0" title="0">file_merkle_proto_msgTypes[1].Exporter = func(v interface{}, i int) interface{} </span><span class="cov0" title="0">{
+                        switch v := v.(*Metadata); i </span>{
+                        case 0:<span class="cov0" title="0">
+                                return &amp;v.state</span>
+                        case 1:<span class="cov0" title="0">
+                                return &amp;v.sizeCache</span>
+                        case 2:<span class="cov0" title="0">
+                                return &amp;v.unknownFields</span>
+                        default:<span class="cov0" title="0">
+                                return nil</span>
+                        }
+                }
+                <span class="cov0" title="0">file_merkle_proto_msgTypes[2].Exporter = func(v interface{}, i int) interface{} </span><span class="cov0" title="0">{
+                        switch v := v.(*Proof); i </span>{
+                        case 0:<span class="cov0" title="0">
+                                return &amp;v.state</span>
+                        case 1:<span class="cov0" title="0">
+                                return &amp;v.sizeCache</span>
+                        case 2:<span class="cov0" title="0">
+                                return &amp;v.unknownFields</span>
+                        default:<span class="cov0" title="0">
+                                return nil</span>
+                        }
+                }
+                <span class="cov0" title="0">file_merkle_proto_msgTypes[3].Exporter = func(v interface{}, i int) interface{} </span><span class="cov0" title="0">{
+                        switch v := v.(*Part); i </span>{
+                        case 0:<span class="cov0" title="0">
+                                return &amp;v.state</span>
+                        case 1:<span class="cov0" title="0">
+                                return &amp;v.sizeCache</span>
+                        case 2:<span class="cov0" title="0">
+                                return &amp;v.unknownFields</span>
+                        default:<span class="cov0" title="0">
+                                return nil</span>
+                        }
+                }
+                <span class="cov0" title="0">file_merkle_proto_msgTypes[4].Exporter = func(v interface{}, i int) interface{} </span><span class="cov0" title="0">{
+                        switch v := v.(*PartRequest); i </span>{
+                        case 0:<span class="cov0" title="0">
+                                return &amp;v.state</span>
+                        case 1:<span class="cov0" title="0">
+                                return &amp;v.sizeCache</span>
+                        case 2:<span class="cov0" title="0">
+                                return &amp;v.unknownFields</span>
+                        default:<span class="cov0" title="0">
+                                return nil</span>
+                        }
+                }
+                <span class="cov0" title="0">file_merkle_proto_msgTypes[5].Exporter = func(v interface{}, i int) interface{} </span><span class="cov0" title="0">{
+                        switch v := v.(*Proof_ProofNode); i </span>{
+                        case 0:<span class="cov0" title="0">
+                                return &amp;v.state</span>
+                        case 1:<span class="cov0" title="0">
+                                return &amp;v.sizeCache</span>
+                        case 2:<span class="cov0" title="0">
+                                return &amp;v.unknownFields</span>
+                        default:<span class="cov0" title="0">
+                                return nil</span>
+                        }
+                }
+        }
+        <span class="cov0" title="0">type x struct{}
+        out := protoimpl.TypeBuilder{
+                File: protoimpl.DescBuilder{
+                        GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
+                        RawDescriptor: file_merkle_proto_rawDesc,
+                        NumEnums:      1,
+                        NumMessages:   6,
+                        NumExtensions: 0,
+                        NumServices:   1,
+                },
+                GoTypes:           file_merkle_proto_goTypes,
+                DependencyIndexes: file_merkle_proto_depIdxs,
+                EnumInfos:         file_merkle_proto_enumTypes,
+                MessageInfos:      file_merkle_proto_msgTypes,
+        }.Build()
+        File_merkle_proto = out.File
+        file_merkle_proto_rawDesc = nil
+        file_merkle_proto_goTypes = nil
+        file_merkle_proto_depIdxs = nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">// Code generated by protoc-gen-go-grpc. DO NOT EDIT.
+
+package proto
+
+import (
+        context "context"
+        grpc "google.golang.org/grpc"
+        codes "google.golang.org/grpc/codes"
+        status "google.golang.org/grpc/status"
+)
+
+// This is a compile-time assertion to ensure that this generated file
+// is compatible with the grpc package it is being compiled against.
+// Requires gRPC-Go v1.32.0 or later.
+const _ = grpc.SupportPackageIsVersion7
+
+// MerkleClient is the client API for Merkle service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type MerkleClient interface {
+        GetPart(ctx context.Context, in *PartRequest, opts ...grpc.CallOption) (*Part, error)
+        GetMetadata(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Metadata, error)
+}
+
+type merkleClient struct {
+        cc grpc.ClientConnInterface
+}
+
+func NewMerkleClient(cc grpc.ClientConnInterface) MerkleClient <span class="cov0" title="0">{
+        return &amp;merkleClient{cc}
+}</span>
+
+func (c *merkleClient) GetPart(ctx context.Context, in *PartRequest, opts ...grpc.CallOption) (*Part, error) <span class="cov0" title="0">{
+        out := new(Part)
+        err := c.cc.Invoke(ctx, "/merkle.Merkle/GetPart", in, out, opts...)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov0" title="0">return out, nil</span>
+}
+
+func (c *merkleClient) GetMetadata(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Metadata, error) <span class="cov0" title="0">{
+        out := new(Metadata)
+        err := c.cc.Invoke(ctx, "/merkle.Merkle/GetMetadata", in, out, opts...)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov0" title="0">return out, nil</span>
+}
+
+// MerkleServer is the server API for Merkle service.
+// All implementations must embed UnimplementedMerkleServer
+// for forward compatibility
+type MerkleServer interface {
+        GetPart(context.Context, *PartRequest) (*Part, error)
+        GetMetadata(context.Context, *Empty) (*Metadata, error)
+        mustEmbedUnimplementedMerkleServer()
+}
+
+// UnimplementedMerkleServer must be embedded to have forward compatible implementations.
+type UnimplementedMerkleServer struct {
+}
+
+func (UnimplementedMerkleServer) GetPart(context.Context, *PartRequest) (*Part, error) <span class="cov0" title="0">{
+        return nil, status.Errorf(codes.Unimplemented, "method GetPart not implemented")
+}</span>
+func (UnimplementedMerkleServer) GetMetadata(context.Context, *Empty) (*Metadata, error) <span class="cov0" title="0">{
+        return nil, status.Errorf(codes.Unimplemented, "method GetMetadata not implemented")
+}</span>
+func (UnimplementedMerkleServer) mustEmbedUnimplementedMerkleServer() {<span class="cov0" title="0">}</span>
+
+// UnsafeMerkleServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to MerkleServer will
+// result in compilation errors.
+type UnsafeMerkleServer interface {
+        mustEmbedUnimplementedMerkleServer()
+}
+
+func RegisterMerkleServer(s grpc.ServiceRegistrar, srv MerkleServer) <span class="cov0" title="0">{
+        s.RegisterService(&amp;Merkle_ServiceDesc, srv)
+}</span>
+
+func _Merkle_GetPart_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) <span class="cov0" title="0">{
+        in := new(PartRequest)
+        if err := dec(in); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov0" title="0">if interceptor == nil </span><span class="cov0" title="0">{
+                return srv.(MerkleServer).GetPart(ctx, in)
+        }</span>
+        <span class="cov0" title="0">info := &amp;grpc.UnaryServerInfo{
+                Server:     srv,
+                FullMethod: "/merkle.Merkle/GetPart",
+        }
+        handler := func(ctx context.Context, req interface{}) (interface{}, error) </span><span class="cov0" title="0">{
+                return srv.(MerkleServer).GetPart(ctx, req.(*PartRequest))
+        }</span>
+        <span class="cov0" title="0">return interceptor(ctx, in, info, handler)</span>
+}
+
+func _Merkle_GetMetadata_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) <span class="cov0" title="0">{
+        in := new(Empty)
+        if err := dec(in); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov0" title="0">if interceptor == nil </span><span class="cov0" title="0">{
+                return srv.(MerkleServer).GetMetadata(ctx, in)
+        }</span>
+        <span class="cov0" title="0">info := &amp;grpc.UnaryServerInfo{
+                Server:     srv,
+                FullMethod: "/merkle.Merkle/GetMetadata",
+        }
+        handler := func(ctx context.Context, req interface{}) (interface{}, error) </span><span class="cov0" title="0">{
+                return srv.(MerkleServer).GetMetadata(ctx, req.(*Empty))
+        }</span>
+        <span class="cov0" title="0">return interceptor(ctx, in, info, handler)</span>
+}
+
+// Merkle_ServiceDesc is the grpc.ServiceDesc for Merkle service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var Merkle_ServiceDesc = grpc.ServiceDesc{
+        ServiceName: "merkle.Merkle",
+        HandlerType: (*MerkleServer)(nil),
+        Methods: []grpc.MethodDesc{
+                {
+                        MethodName: "GetPart",
+                        Handler:    _Merkle_GetPart_Handler,
+                },
+                {
+                        MethodName: "GetMetadata",
+                        Handler:    _Merkle_GetMetadata_Handler,
+                },
+        },
+        Streams:  []grpc.StreamDesc{},
+        Metadata: "merkle.proto",
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package server
+
+import (
+        "context"
+        "encoding/hex"
+        "errors"
+        "fmt"
+        "io"
+        "log"
+        "strconv"
+        "strings"
+
+        "github.com/fyfey/go-merkle/pkg/merkle"
+        "github.com/fyfey/go-merkle/internal/proto"
+)
+
+type Server struct {
+        context   context.Context
+        Port      int
+        File      io.Reader
+        ChunkSize int
+        tree      *merkle.Tree
+        Filename  string
+        data      [][]byte
+        proto.UnimplementedMerkleServer
+}
+
+func NewServer(c context.Context, port int, file io.Reader, chunkSize int, filename string) *Server <span class="cov0" title="0">{
+        return &amp;Server{
+                context:   c,
+                Port:      port,
+                File:      file,
+                ChunkSize: chunkSize,
+                Filename:  filename,
+        }
+}</span>
+
+func (s *Server) Start() <span class="cov0" title="0">{
+        log.Println("Starting server...")
+        log.Println("Chunk size:", s.ChunkSize)
+        log.Println("Creating merkle tree...")
+
+        tree, err := merkle.ReadTree(s.File, s.ChunkSize)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Fatal(err)
+        }</span>
+
+        <span class="cov0" title="0">printTree(tree)
+        log.Println("Merkle tree created with root", hex.EncodeToString(tree.Root()))
+
+        s.tree = tree</span>
+}
+
+// GetMetedata gets the file's metadata
+func (s *Server) GetMetadata(context.Context, *proto.Empty) (*proto.Metadata, error) <span class="cov0" title="0">{
+        log.Println("GetMetadata")
+        return &amp;proto.Metadata{
+                Filename:  s.Filename,
+                Parts:     int32(len(s.tree.GetLeaves())),
+                ChunkSize: int32(s.ChunkSize),
+        }, nil
+}</span>
+
+// GetPart returns a given part
+func (s *Server) GetPart(ctx context.Context, in *proto.PartRequest) (*proto.Part, error) <span class="cov0" title="0">{
+        log.Printf("GetPart %d\n", in.Idx)
+        data := s.tree.GetLeaf(int(in.Idx)).Data
+        if len(data) == 0 </span><span class="cov0" title="0">{
+                return nil, errors.New("Part does not exist")
+        }</span>
+        <span class="cov0" title="0">proof := s.tree.GetLeaf(int(in.Idx)).GetProof()
+        pbProof := &amp;proto.Proof{
+                Nodes: make([]*proto.Proof_ProofNode, len(proof)),
+        }
+        for i, node := range proof </span><span class="cov0" title="0">{
+                side := proto.Proof_ProofNode_RIGHT
+                if node.Left </span><span class="cov0" title="0">{
+                        side = proto.Proof_ProofNode_LEFT
+                }</span>
+                <span class="cov0" title="0">pbProof.Nodes[i] = &amp;proto.Proof_ProofNode{
+                        Hash: node.Hash,
+                        Side: side,
+                }</span>
+        }
+        <span class="cov0" title="0">part := &amp;proto.Part{
+                Idx:   in.Idx,
+                Data:  data,
+                Proof: pbProof,
+        }
+
+        return part, nil</span>
+}
+
+// printTree prints the merkle tree stats in a visual way
+func printTree(tree *merkle.Tree) <span class="cov0" title="0">{
+        height := strconv.Itoa(tree.Height())
+        hexRoot := hex.EncodeToString(tree.Root())
+        leaves := strconv.Itoa(len(tree.GetLeaves()))
+        fmt.Printf(
+                "\n"+
+                        " ╔═══════════════════════════╗ \n"+
+                        " ║   root: %s ║                \n"+
+                        " ║    / \\    ↑               ║ \n"+
+                        " ║   /   \\   height: %s%s ║ \n"+
+                        " ║  / \\ / \\  ↓               ║ \n"+
+                        " ║ .  . .  .                 ║ \n"+
+                        " ║ %s leaves%s       ║ \n"+
+                        " ╚═══════════════════════════╝ \n"+
+                        "\n",
+                hexRoot[:8]+"…"+hexRoot[len(hexRoot)-8:],
+                height,
+                strings.Repeat(" ", 7-len(height)),
+                leaves,
+                strings.Repeat(" ", 12-len(leaves)),
+        )
+}</span>
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">package merkle
+
+import "crypto/sha256"
+
+type Hasher interface {
+        Hash(data []byte) []byte
+}
+
+type SHA256Hasher struct{}
+
+func (s SHA256Hasher) Hash(data []byte) []byte <span class="cov8" title="1">{
+        hash := sha256.Sum256(data)
+        return hash[:]
+}</span>
+
+type DoubleSHA256Hasher struct{}
+
+func (d DoubleSHA256Hasher) Hash(data []byte) []byte <span class="cov8" title="1">{
+        hash := sha256.Sum256(data)
+        hash = sha256.Sum256(hash[:])
+        return hash[:]
+}</span>
+</pre>
+		
+		<pre class="file" id="file6" style="display: none">package merkle
+
+import (
+        "encoding/hex"
+        "encoding/json"
+        "fmt"
+)
+
+type Node struct {
+        hasher      Hasher
+        parent      *Node
+        left, right *Node
+        hash        []byte
+        Data        []byte
+}
+
+// NewNode creates a new node and hashes the data
+func NewNode(data []byte, hasher Hasher) *Node <span class="cov8" title="1">{
+        return &amp;Node{
+                hash:   hasher.Hash(data),
+                hasher: hasher,
+                Data:   data,
+        }
+}</span>
+
+// NewRawNode creates a new node and hashes the data
+func NewRawNode(hash []byte, hasher Hasher) *Node <span class="cov8" title="1">{
+        return &amp;Node{hash: hash, hasher: hasher}
+}</span>
+
+func (n *Node) PrintHash() string <span class="cov0" title="0">{
+        return hex.EncodeToString(n.hash)
+}</span>
+
+func (n *Node) String() string <span class="cov0" title="0">{
+        return fmt.Sprintf("Left: %v, Hash: %s", n.left, hex.EncodeToString(n.hash))
+}</span>
+
+// NewParent creates a new node and sets the left and right children
+func NewParent(left *Node, right *Node) *Node <span class="cov8" title="1">{
+        parent := &amp;Node{hasher: left.hasher}
+
+        return parent.SetChildren(left, right)
+}</span>
+
+// SetChildren sets the left and right children of a node and calculates the hash
+func (n *Node) SetChildren(left *Node, right *Node) *Node <span class="cov8" title="1">{
+        n.left = left
+        n.right = right
+        left.parent = n
+        right.parent = n
+        n.hash = n.hasher.Hash(append(left.hash, right.hash...))
+        return n
+}</span>
+
+// MarshalJSON marshals the node to JSON
+func (n Node) MarshalJSON() ([]byte, error) <span class="cov8" title="1">{
+        return json.Marshal(struct {
+                Left  *Node  `json:"left"`
+                Right *Node  `json:"right"`
+                Hash  string `json:"hash"`
+        }{
+                n.left,
+                n.right,
+                hex.EncodeToString(n.hash),
+        })
+}</span>
+
+// Sibling returns the sibling of a node
+func (n *Node) Sibling() *Node <span class="cov8" title="1">{
+        if n.parent == nil </span><span class="cov8" title="1">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">if n.parent.left == n </span><span class="cov8" title="1">{
+                return n.parent.right
+        }</span>
+        <span class="cov8" title="1">return n.parent.left</span>
+}
+
+// Uncle returns the uncle of a node
+func (n *Node) Uncle() *Node <span class="cov8" title="1">{
+        if n.parent == nil </span><span class="cov8" title="1">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">return n.parent.Sibling()</span>
+}
+</pre>
+		
+		<pre class="file" id="file7" style="display: none">package merkle
+
+import (
+        "bytes"
+        "encoding/hex"
+        "fmt"
+)
+
+type ProofNode struct {
+        Left bool
+        Hash []byte
+}
+
+func (n ProofNode) String() string <span class="cov0" title="0">{
+        return fmt.Sprintf("Left: %v, Hash: %s", n.Left, hex.EncodeToString(n.Hash))
+}</span>
+
+type MerkleProof []ProofNode
+
+// GetProof returns a merkleProof (list of hashes and whether to place your computed hash on the left)
+// The first item in the hash is for the sibling at height 0, then for the sibling of the computed hash
+// The last item in the hash is the root hash and should be compared against the computed root hash.
+func (n *Node) GetProof() MerkleProof <span class="cov8" title="1">{
+        proof := MerkleProof{}
+        nextProof := n.Sibling()
+        for </span><span class="cov8" title="1">{
+                left := bytes.Equal(nextProof.parent.right.hash, nextProof.hash)
+                proof = append(proof, ProofNode{left, nextProof.hash})
+                if nextProof.Uncle() == nil </span><span class="cov8" title="1">{
+                        proof = append(proof, ProofNode{left, nextProof.parent.hash})
+                        break</span>
+                }
+                <span class="cov8" title="1">nextProof = nextProof.Uncle()</span>
+        }
+        <span class="cov8" title="1">return proof</span>
+}
+
+// Prove proves that the a hash is correct for the given proof
+func (p MerkleProof) Prove(h []byte, hasher Hasher) bool <span class="cov8" title="1">{
+        root := p[len(p)-1].Hash
+        for i := 0; i &lt; len(p)-1; i++ </span><span class="cov8" title="1">{
+                if p[i].Left </span><span class="cov8" title="1">{
+                        h = hasher.Hash(append(h, p[i].Hash...))
+                }</span> else<span class="cov8" title="1"> {
+                        h = hasher.Hash(append(p[i].Hash, h...))
+                }</span>
+        }
+
+        <span class="cov8" title="1">return bytes.Equal(h, root)</span>
+}
+</pre>
+		
+		<pre class="file" id="file8" style="display: none">package merkle
+
+import (
+        "errors"
+        "io"
+)
+
+type OddLeafStrategy int
+
+const (
+        DuplicateOddLeaves OddLeafStrategy = iota + 1
+        IgnoreOddLeaves
+)
+
+type Tree struct {
+        data            [][]*Node
+        hasher          Hasher
+        oddLeafStrategy OddLeafStrategy
+}
+
+type TreeOpt func(*Tree)
+
+func WithSHA256Hasher() TreeOpt <span class="cov8" title="1">{
+        return func(t *Tree) </span><span class="cov8" title="1">{
+                t.hasher = SHA256Hasher{}
+        }</span>
+}
+
+func WithDoubleSHA256Hasher() TreeOpt <span class="cov8" title="1">{
+        return func(t *Tree) </span><span class="cov8" title="1">{
+                t.hasher = DoubleSHA256Hasher{}
+        }</span>
+}
+
+func WithDuplicateOddLeaves() TreeOpt <span class="cov8" title="1">{
+        return func(t *Tree) </span><span class="cov8" title="1">{
+                t.oddLeafStrategy = DuplicateOddLeaves
+        }</span>
+}
+
+func NewTree(opts ...TreeOpt) *Tree <span class="cov8" title="1">{
+        data := make([][]*Node, 0)
+        data = append(data, make([]*Node, 0))
+        t := &amp;Tree{data: data}
+
+        for _, opt := range opts </span><span class="cov8" title="1">{
+                opt(t)
+        }</span>
+
+        <span class="cov8" title="1">if t.hasher == nil </span><span class="cov8" title="1">{
+                t.hasher = SHA256Hasher{}
+        }</span>
+        <span class="cov8" title="1">if t.oddLeafStrategy == 0 </span><span class="cov8" title="1">{
+                t.oddLeafStrategy = IgnoreOddLeaves
+        }</span>
+
+        <span class="cov8" title="1">return t</span>
+}
+
+func ReadTree(r io.Reader, chunkSize int) (*Tree, error) <span class="cov8" title="1">{
+        if chunkSize &lt;= 0 </span><span class="cov8" title="1">{
+                return nil, errors.New("invalid chunk size. Must be greater than 0")
+        }</span>
+
+        <span class="cov8" title="1">buf := make([]byte, chunkSize)
+        Tree := NewTree()
+        for </span><span class="cov8" title="1">{
+                read, err := r.Read(buf)
+                if err != nil </span><span class="cov8" title="1">{
+                        if err == io.EOF </span><span class="cov8" title="1">{
+                                break</span>
+                        }
+                        <span class="cov8" title="1">return nil, err</span>
+                }
+                <span class="cov8" title="1">newData := make([]byte, read)
+                copy(newData, buf[:read])
+
+                Tree.Add(newData)</span>
+        }
+        <span class="cov8" title="1">Tree.Build()
+
+        return Tree, nil</span>
+}
+
+func (t *Tree) Add(data []byte) *Tree <span class="cov8" title="1">{
+        base := t.data
+        base[0] = append(base[0], NewNode(data, t.hasher))
+        t.data = base
+
+        return t
+}</span>
+
+func (t *Tree) AddRaw(hash []byte) *Tree <span class="cov8" title="1">{
+        base := t.data
+        base[0] = append(base[0], NewRawNode(hash, t.hasher))
+        t.data = base
+
+        return t
+}</span>
+
+// GetLeaf returns the leaf node at the given index
+func (t *Tree) GetLeaf(index int) *Node <span class="cov8" title="1">{
+        return t.data[0][index]
+}</span>
+
+// GetHeight returns the nodes at the given height
+func (t *Tree) GetHeight(index int) []*Node <span class="cov0" title="0">{
+        return t.data[index]
+}</span>
+
+// GetLeaves returns a slice of leaf nodes
+func (t *Tree) GetLeaves() []*Node <span class="cov8" title="1">{
+        return t.data[0]
+}</span>
+
+// Height returns the height of the tree (leaf nodes are at height 0)
+func (t *Tree) Height() int <span class="cov8" title="1">{
+        return len(t.data) - 1
+}</span>
+
+// Root returns the root hash of the tree
+func (t *Tree) Root() []byte <span class="cov8" title="1">{
+        return t.data[len(t.data)-1][0].hash
+}</span>
+
+// Build builds the tree from the leaf nodes
+func (t *Tree) Build() error <span class="cov8" title="1">{
+        nodes := t.data
+
+        if len(nodes) != 1 </span><span class="cov8" title="1">{
+                return errors.New("Tree already built")
+        }</span>
+        <span class="cov8" title="1">if len(nodes[0]) == 0 </span><span class="cov8" title="1">{
+                return errors.New("No nodes to build")
+        }</span>
+
+        <span class="cov8" title="1">var rootNode *Node
+        rootNode = nil
+        height := 0
+        for rootNode == nil </span><span class="cov8" title="1">{
+                if len(nodes[height]) == 1 </span><span class="cov8" title="1">{
+                        rootNode = nodes[height][0]
+                        break</span>
+                }
+                <span class="cov8" title="1">nextHeight := make([]*Node, 0)
+                for i := 0; i &lt; int(len(nodes[height])/2)*2; i += 2 </span><span class="cov8" title="1">{
+                        newNode := NewParent(nodes[height][i], nodes[height][i+1])
+                        nextHeight = append(nextHeight, newNode)
+                }</span>
+                <span class="cov8" title="1">if len(nodes[height])%2 != 0 </span><span class="cov8" title="1">{
+                        if t.oddLeafStrategy == DuplicateOddLeaves </span><span class="cov8" title="1">{
+                                // create a parent with the same node as both children
+                                newNode := NewParent(nodes[height][len(nodes[height])-1], nodes[height][len(nodes[height])-1])
+                                nextHeight = append(nextHeight, newNode)
+                        }</span>
+                        <span class="cov8" title="1">if t.oddLeafStrategy == IgnoreOddLeaves </span><span class="cov8" title="1">{
+                                nextHeight = append(nextHeight, nodes[height][len(nodes[height])-1])
+                        }</span>
+                }
+                <span class="cov8" title="1">nodes = append(nodes, nextHeight)
+                height++</span>
+        }
+        <span class="cov8" title="1">t.data = nodes
+
+        return nil</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
