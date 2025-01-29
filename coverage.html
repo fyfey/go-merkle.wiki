@@ -71,7 +71,7 @@
 				
 				<option value="file7">github.com/fyfey/go-merkle/pkg/merkle/proof.go (94.1%)</option>
 				
-				<option value="file8">github.com/fyfey/go-merkle/pkg/merkle/tree.go (98.6%)</option>
+				<option value="file8">github.com/fyfey/go-merkle/pkg/merkle/tree.go (97.0%)</option>
 				
 				</select>
 			</div>
@@ -1042,8 +1042,8 @@ import (
         "strconv"
         "strings"
 
-        "github.com/fyfey/go-merkle/pkg/merkle"
         "github.com/fyfey/go-merkle/internal/proto"
+        "github.com/fyfey/go-merkle/pkg/merkle"
 )
 
 type Server struct {
@@ -1448,12 +1448,9 @@ func (t *Tree) Build() error <span class="cov8" title="1">{
                 return errors.New("No nodes to build")
         }</span>
 
-        <span class="cov8" title="1">var rootNode *Node
-        rootNode = nil
-        height := 0
-        for rootNode == nil </span><span class="cov8" title="1">{
+        <span class="cov8" title="1">height := 0
+        for </span><span class="cov8" title="1">{
                 if len(nodes[height]) == 1 </span><span class="cov8" title="1">{
-                        rootNode = nodes[height][0]
                         break</span>
                 }
                 <span class="cov8" title="1">nextHeight := make([]*Node, 0)
@@ -1462,14 +1459,16 @@ func (t *Tree) Build() error <span class="cov8" title="1">{
                         nextHeight = append(nextHeight, newNode)
                 }</span>
                 <span class="cov8" title="1">if len(nodes[height])%2 != 0 </span><span class="cov8" title="1">{
-                        if t.oddLeafStrategy == DuplicateOddLeaves </span><span class="cov8" title="1">{
+                        switch t.oddLeafStrategy </span>{
+                        case DuplicateOddLeaves:<span class="cov8" title="1">
                                 // create a parent with the same node as both children
                                 newNode := NewParent(nodes[height][len(nodes[height])-1], nodes[height][len(nodes[height])-1])
-                                nextHeight = append(nextHeight, newNode)
-                        }</span>
-                        <span class="cov8" title="1">if t.oddLeafStrategy == IgnoreOddLeaves </span><span class="cov8" title="1">{
-                                nextHeight = append(nextHeight, nodes[height][len(nodes[height])-1])
-                        }</span>
+                                nextHeight = append(nextHeight, newNode)</span>
+                        case IgnoreOddLeaves:<span class="cov8" title="1">
+                                nextHeight = append(nextHeight, nodes[height][len(nodes[height])-1])</span>
+                        default:<span class="cov0" title="0">
+                                return errors.New("Invalid odd leaf strategy")</span>
+                        }
                 }
                 <span class="cov8" title="1">nodes = append(nodes, nextHeight)
                 height++</span>
